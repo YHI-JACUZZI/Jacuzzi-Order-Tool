@@ -3241,7 +3241,8 @@ function exportSnapshot(){
   return {
     out: out, rows: out.rows, issues: out.issues,
     jobInfo: jobInfo, sections: sections,
-    stamp: new Date(), totalQty: totalQty, cost: cost, haveCost: haveCost
+    stamp: new Date(), totalQty: totalQty, cost: cost, haveCost: haveCost,
+    customPanDims: raw(state.B27).trim()       // "Custom Pan Dimensions" field → CSV Comments on the custom pan line
   };
 }
 
@@ -3293,7 +3294,9 @@ function buildModelListCsv(snap){
     // The custom pan line gets its own stock-transfer SKU/Name in the CSV only
     // (the on-screen table and PDF keep the Excel's "MUST ADD CUSTOM PAN" text).
     if (r.model === CUSTOM_PAN_MSG){
-      csv += csvRow(["CST-PAN-SPECIAL ORDER!", "CUSTOM PAN", r.qty === null || r.qty === undefined ? 1 : r.qty, ""]);
+      // Comments = the user's "Custom Pan Dimensions" entry (B27), so the
+      // special order goes out with its size attached.
+      csv += csvRow(["CST-PAN-SPECIAL ORDER!", "CUSTOM PAN", r.qty === null || r.qty === undefined ? 1 : r.qty, snap.customPanDims || ""]);
       continue;
     }
     const name = r.item ? r.item.d : (r.note || "");
