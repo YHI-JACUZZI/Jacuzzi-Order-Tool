@@ -102,6 +102,34 @@ header.app{
 .job-grid .job-field.invalid input{border-color:var(--err)}
 .job-grid label .req{color:var(--err)}
 .field.na label{color:#93a0ac}
+/* Radio-button groups (2026-12-11): every dropdown except the tub / shower pan
+ * pickers is shown as radio buttons. The hidden <select> stays the source of
+ * truth so all of the existing logic keeps working unchanged. */
+.control select.radio-backed{display:none}
+.radio-group{display:flex; flex-wrap:wrap; gap:6px; padding-top:2px}
+.radio-group label.radio-opt{display:inline-flex; align-items:center; gap:6px; padding:5px 10px;
+  border:1px solid var(--line-strong); border-radius:6px; background:#fff; cursor:pointer;
+  font-weight:400; font-size:13.5px; color:var(--ink); line-height:1.25}
+.radio-group label.radio-opt:hover{background:#f4f7fa}
+.radio-group label.radio-opt input{width:auto; margin:0; padding:0; accent-color:var(--accent)}
+.radio-group label.radio-opt.checked{border-color:var(--accent); background:var(--accent-soft)}
+.radio-group label.radio-opt.stale{border-style:dashed; color:var(--warn)}
+.radio-group.disabled{opacity:.55}
+.radio-group.disabled label.radio-opt{cursor:not-allowed; background:#f2f4f6}
+.radio-group .radio-sub{flex:1 1 100%}
+.radio-group .radio-sub + .radio-sub{margin-top:6px}
+.radio-group .radio-sub-title{font-size:11.5px; text-transform:uppercase; letter-spacing:.5px; color:var(--ink-soft); margin:2px 0 4px}
+.radio-group .radio-sub-opts{display:flex; flex-wrap:wrap; gap:6px}
+.field.hidden-child{display:none}
+.surround-inputs{display:flex; flex-wrap:wrap; gap:10px 18px}
+.surround-box label{display:block; font-size:12px; font-weight:500; padding:0 0 3px; color:var(--ink-soft)}
+.surround-box label .cellref{color:#9aa7b4; font-weight:400; font-size:11px; margin-left:5px}
+.control .surround-box input{width:9ch}
+.surround-box.invalid input{border-color:var(--err)}
+.surround-notes .note b{font-weight:600}
+.radio-group .radio-empty{font-size:12.5px; color:#93a0ac; font-style:italic; padding:5px 0}
+.radio-group button.radio-clear{padding:4px 9px; font-size:12px; font-weight:500; color:var(--ink-soft)}
+.field.invalid .radio-group label.radio-opt.checked{border-color:var(--err)}
 .reference-only{font-size:11px; color:#93a0ac; font-style:italic}
 
 /* ============================== BUTTONS ================================ */
@@ -2327,13 +2355,12 @@ const FIELDS = [
       : "Pick a Signature color code, or N/A if no soap dish is selected." }
 ];
 
-/* Job / customer reference fields — not part of the Excel logic. All four
- * are required before either export can run (2026-08 request). */
+/* Job / customer reference fields — not part of the Excel logic. Both are
+ * required before either export can run (2026-08 request). Contract number
+ * and Staff name were removed entirely on 2026-12-11 (Mike's request). */
 const JOB_FIELDS = [
   { key:"customer", label:"Customer name", required:true },
-  { key:"job",      label:"Contract number", required:true },
-  { key:"date",     label:"Date", type:"date", required:true },
-  { key:"staff",    label:"Staff name", required:true }
+  { key:"date",     label:"Date", type:"date", required:true }
 ];
 
 /* ==========================================================================
@@ -2362,8 +2389,8 @@ function logExportToHistory(snap, exportType){
     const payload = {
       ts: new Date().toISOString(),
       exportType: exportType,                 // "csv" | "docx"
-      customer: raw(job.customer).trim(), job: raw(job.job).trim(),
-      date: raw(job.date).trim(), staff: raw(job.staff).trim(),
+      customer: raw(job.customer).trim(),
+      date: raw(job.date).trim(),
       totalQty: snap.totalQty,
       totalCost: snap.haveCost ? snap.cost : null,
       rows: snap.rows.map(r => ({
@@ -2861,7 +2888,7 @@ function computeOutput(state){
    ========================================================================== */
 
 const state = {};                                   // { "B6": "Tub", ... }
-const job = {};                                     // { customer, job, date, staff }
+const job = {};                                     // { customer, date }
 const els = {};                                     // { "B6": {wrap,input,note,...} }
 let lastOutput = null;
 
@@ -2982,8 +3009,44 @@ function buildForm(){
     card.appendChild(el("h2", null, section));
     const body = el("div", "card-body");
     for (const f of fields) body.appendChild(buildField(f));
+    groupSurroundMeasurements(body);
     card.appendChild(body);
     col.appendChild(card);
+  }
+}
+
+/* Back wall length, side wall depth and surround height share one row
+ * (Mike, 2026-12-11) — values are never more than 5 characters. Only the
+ * layout changes: each input keeps its own id, listeners, notes and hint. */
+const SURROUND_CELLS = ["B12", "B13", "B14"];
+function groupSurroundMeasurements(body){
+  if (!SURROUND_CELLS.every(c => els[c] && body.contains(els[c].wrap))) return;
+  const row = el("div", "field surround-row");
+  row.appendChild(el("label", null, "Surround Measurements"));
+  const control = el("div", "control");
+  const inputs = el("div", "surround-inputs");
+  const notes = el("div", "surround-notes");
+  control.appendChild(inputs); control.appendChild(notes);
+  row.appendChild(control);
+  body.insertBefore(row, els[SURROUND_CELLS[0]].wrap);
+  for (const c of SURROUND_CELLS){
+    const E = els[c];
+    const box = el("div", "surround-box");
+    const lab = el("label", null, E.def.label);
+    lab.htmlFor = "in-" + c;
+    lab.appendChild(el("span", "cellref", c));
+    box.appendChild(lab); box.appendChild(E.input);
+    inputs.appendChild(box);
+    for (const n of [...E.input.parentNode === box ? E.wrap.querySelectorAll(".control > *") : []]){
+      if (n.classList.contains("note") && n !== E.note && n.textContent){
+        const hint = el("div", "note");
+        hint.appendChild(el("b", null, E.def.label + ": "));
+        hint.appendChild(document.createTextNode(n.textContent));
+        notes.appendChild(hint);
+      } else if (n === E.note) notes.appendChild(n);
+    }
+    E.wrap.remove();
+    E.wrap = box;            // invalid / na / hidden toggles now apply to the small box
   }
 }
 
@@ -2992,12 +3055,19 @@ function buildField(f){
   const lab = el("label", null, f.label);
   const ref = el("span", "cellref", f.cell);
   lab.appendChild(ref);
-  lab.htmlFor = "in-" + f.cell;
+  const asRadio = f.type === "select" && !DROPDOWN_ONLY.has(f.cell);
+  if (!asRadio) lab.htmlFor = "in-" + f.cell;
 
   const control = el("div", "control");
-  let input;
+  let input, radios = null;
   if (f.type === "select"){
     input = el("select");
+    if (asRadio){
+      input.classList.add("radio-backed");
+      radios = el("div", "radio-group");
+      radios.setAttribute("role", "radiogroup");
+      radios.setAttribute("aria-label", f.label);
+    }
   } else {
     input = el("input");
     input.type = f.type === "number" ? "number" : "text";
@@ -3007,6 +3077,7 @@ function buildField(f){
   input.addEventListener("change", () => onFieldChange(f, input.value));
   input.addEventListener("input",  () => onFieldChange(f, input.value));
   control.appendChild(input);
+  if (radios) control.appendChild(radios);
 
   const note = el("div", "note");
   note.style.display = "none";
@@ -3016,11 +3087,97 @@ function buildField(f){
   if (f.hint)   control.appendChild(el("div", "note", f.hint));
 
   wrap.appendChild(lab); wrap.appendChild(control);
-  els[f.cell] = { wrap, input, note, def:f, optionsKey:null };
+  els[f.cell] = { wrap, input, note, def:f, optionsKey:null, radios, radioKey:null };
   return wrap;
 }
 
+/* Fields that stay as dropdowns (Mike, 2026-12-11): the tub / shower pan
+ * type and its size list. Every other select is shown as radio buttons. */
+const DROPDOWN_ONLY = new Set(["B26"]);   // Tub / Shower Pan Type became radios too (2026-12-11)
+
+/* Child fields hidden entirely (not just greyed out) when their parent makes
+ * them not applicable (Mike, 2026-12-11). A hidden field's value is cleared so
+ * nothing stale can reach the model list or the exports. Parents always come
+ * before their children in FIELDS, so one pass in FIELDS order is enough. */
+const HIDE_WHEN = {
+  B20: s => !EQ(s.B19, "Yes"),                                   // Ceiling Panel Color
+  B22: s => TRIM(s.B21).toLowerCase() !== "yes",                 // Window Kit Color
+  B26: s => panDimensionOptions(s).length === 0,                 // Tub / Pan Dimension (none, or custom pan)
+  B27: s => TRIM(s.B25) !== "Custom Acrylic Shower Pan"          // Custom Pan Dimensions
+};
+function applyHiddenFields(s){
+  for (const f of FIELDS){
+    const rule = HIDE_WHEN[f.cell];
+    if (rule && rule(s) && raw(s[f.cell]) !== "") s[f.cell] = "";
+  }
+}
+
+/* Radio options shown under sub-headings within one field (still one value). */
+const RADIO_SUBGROUPS = {
+  B38: o => /\bRod$/i.test(o) ? "Curtain Rods" : "Doors"
+};
+
+/** Mirrors a field's hidden <select> as radio buttons. Rebuilt only when the
+ *  select's option list changes; otherwise just re-syncs checked/disabled.
+ *  Picking a radio writes the select's value and goes through the same
+ *  onFieldChange() path the dropdown used. */
+function syncRadios(E){
+  const sel = E.input, group = E.radios;
+  const opts = [...sel.options].filter(o => o.value !== "");
+  const key = opts.map(o => o.value + "\u0001" + o.text).join("\u0002");
+  const name = "radio-" + E.def.cell;
+  if (key !== E.radioKey){
+    E.radioKey = key;
+    group.innerHTML = "";
+    if (!opts.length) group.appendChild(el("span", "radio-empty", "Not applicable"));
+    const subOf = RADIO_SUBGROUPS[E.def.cell];
+    const subs = new Map();
+    for (const o of opts){
+      const lab = el("label", "radio-opt");
+      const rb = document.createElement("input");
+      rb.type = "radio"; rb.name = name; rb.value = o.value;
+      rb.addEventListener("change", () => {
+        if (!rb.checked) return;
+        sel.value = rb.value;
+        onFieldChange(E.def, sel.value);
+      });
+      lab.appendChild(rb);
+      lab.appendChild(document.createTextNode(o.text));
+      if (/\(not available now\)$/.test(o.text)) lab.classList.add("stale");
+      if (subOf){
+        const k = subOf(o.value);
+        let box = subs.get(k);
+        if (!box){
+          const sec = el("div", "radio-sub");
+          sec.appendChild(el("div", "radio-sub-title", k));
+          box = el("div", "radio-sub-opts");
+          sec.appendChild(box); group.appendChild(sec); subs.set(k, box);
+        }
+        box.appendChild(lab);
+      } else group.appendChild(lab);
+    }
+    const clr = el("button", "radio-clear", "Clear");
+    clr.type = "button";
+    clr.title = "Clear this selection";
+    clr.addEventListener("click", () => { sel.value = ""; onFieldChange(E.def, ""); });
+    group.appendChild(clr);
+  }
+  const cur = sel.value;
+  group.classList.toggle("disabled", sel.disabled);
+  for (const rb of group.querySelectorAll("input[type=radio]")){
+    rb.checked = rb.value === cur && cur !== "";
+    rb.disabled = sel.disabled;
+    rb.parentNode.classList.toggle("checked", rb.checked);
+  }
+  const clr = group.querySelector("button.radio-clear");
+  if (clr) clr.style.display = (cur !== "" && !sel.disabled) ? "" : "none";
+}
+
 function onFieldChange(f, value){
+  // Side Wall Color defaults to the Back Wall Color (Mike, 2026-12-11): it
+  // follows the back wall while it's blank or still matching it, and stops
+  // following once someone picks a different side wall colour by hand.
+  if (f.cell === "B10" && (raw(state.B11) === "" || raw(state.B11) === raw(state.B10))) state.B11 = value;
   state[f.cell] = value;
   // Convenience: keep the silicone colour in step with the back wall colour
   // (the Excel has no formula there — see spec_notes.md "Approximations" #1).
@@ -3033,6 +3190,7 @@ function onFieldChange(f, value){
 
 /** Re-evaluate every dropdown, note and validation message, then the output. */
 function refresh(){
+  applyHiddenFields(state);
   const h = computeHelpers(state);
 
   for (const f of FIELDS){
@@ -3056,6 +3214,7 @@ function refresh(){
       E.wrap.classList.toggle("na", disabled);
       E.naMessage = disabled ? notApplicableMessage(f, state) : null;
       E.staleMessage = stale ? "“" + current + "” is not offered for the current selections." : null;
+      if (E.radios) syncRadios(E);
     } else {
       if (document.activeElement !== E.input) E.input.value = current;
       E.naMessage = null; E.staleMessage = null;
@@ -3069,6 +3228,7 @@ function refresh(){
     E.note.textContent = msg || "";
     E.note.style.display = msg ? "" : "none";
     E.wrap.classList.toggle("invalid", !!vmsg);
+    E.wrap.classList.toggle("hidden-child", !!(HIDE_WHEN[f.cell] && HIDE_WHEN[f.cell](state)));
   }
 
   lastOutput = applyQtyOverrides(computeOutput(state));
@@ -3761,7 +3921,7 @@ function exportCutSheetPdf(){
 
 function resetForm(){
   for (const k of Object.keys(state)) delete state[k];
-  for (const f of FIELDS){ const E = els[f.cell]; if (E){ E.optionsKey = null; E.input.value = ""; } }
+  for (const f of FIELDS){ const E = els[f.cell]; if (E){ E.optionsKey = null; E.radioKey = null; E.input.value = ""; } }
   qtyOverrides.clear();
   refresh();
 }
@@ -4409,7 +4569,6 @@ function matchContract(text){
   const job = [];
   const jm = (key, label, re, clean) => { const m = re.exec(text); if (m){ const v = clean(m); if (v) job.push({ key, label, value: v, snippet: snippetAround(text, m.index, m.index + m[0].length) }); } };
   jm("customer", "Customer name", /\b(?:customer|homeowner|buyer|purchaser|client|owner)(?:\(s\))?(?:'s)?(?:\s+name)?\s*[:\-]\s*([A-Za-z][A-Za-z .,'&\-]{1,60})/i, m => m[1].split(/\s{2,}|\t|\n/)[0].trim().replace(/[,.]$/, ""));
-  jm("job", "Contract number", /\b(?:contract|agreement|job|order|proposal)\s*(?:no\.?|number|num|#)\s*[:#]?\s*([A-Z0-9][A-Z0-9\-\/]{2,24})/i, m => m[1]);
   jm("date", "Date", /\b(?:contract |agreement |sale )?date\s*[:\-]?\s*(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})/i,
      m => { let y = +m[3]; if (y < 100) y += 2000; const mo = +m[1], d = +m[2]; return mo >= 1 && mo <= 12 && d >= 1 && d <= 31 ? y + "-" + String(mo).padStart(2, "0") + "-" + String(d).padStart(2, "0") : null; });
   return { fields, job, missing };
@@ -4685,10 +4844,8 @@ function mapContractForm(F){
   const placeholder = /^(first name|last name)$/i;
   const name = [g("FirstName"), g("LastName")].filter(x => x && !placeholder.test(x)).join(" ");
   if (name) job.push({ key: "customer", label: "Customer name", value: name, snippet: "Job Name: " + name });
-  if (g("Project Number")) job.push({ key: "job", label: "Contract number", value: g("Project Number"), snippet: "Project No.: " + g("Project Number") });
   const dm = /^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})$/.exec(g("Date1_af_date"));
   if (dm){ let y = +dm[3]; if (y < 100) y += 2000; job.push({ key: "date", label: "Date", value: y + "-" + dm[1].padStart(2, "0") + "-" + dm[2].padStart(2, "0"), snippet: "Contract date: " + g("Date1_af_date") }); }
-  if (g("SalesPersonName")) job.push({ key: "staff", label: "Staff name", value: g("SalesPersonName"), snippet: "Salesperson: " + g("SalesPersonName") });
 
   return { fields, job, missing, notes };
 }
@@ -4800,6 +4957,7 @@ function applyContract(){
   const on = new Set([...document.querySelectorAll("#contract-step-review input[type=checkbox][data-id]")].filter(c => c.checked).map(c => c.dataset.id));
   if (document.getElementById("contract-clear").checked) resetForm();
   for (const j of P.job) if (on.has("job:" + j.key)){
+    if (!els["job-" + j.key]) continue;
     job[j.key] = j.value; els["job-" + j.key].value = j.value;
   }
   let siliconeSet = false;
